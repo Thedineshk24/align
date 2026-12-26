@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 import { Notice } from "@/components/shared/ui-bits";
 import { microsoftConfigured, passwordLoginEnabled } from "@/lib/auth";
+import { demoMode, signupOpen } from "@/lib/public-mode";
 import { signedInWithoutAccess } from "@/lib/session";
 import { LoginForm } from "./login-form";
 
@@ -24,12 +26,28 @@ export default function LoginPage() {
       <div className="w-full max-w-sm space-y-6">
         <div className="space-y-1">
           <h1 className="text-xl font-semibold">Sign in to Align</h1>
-          <p className="text-sm text-muted-foreground">Internal tool. Accounts are created by an administrator.</p>
+          {signupOpen() ? (
+            <p className="text-sm text-muted-foreground">
+              New here?{" "}
+              <Link href="/signup" className="text-foreground underline underline-offset-2">
+                Create an organization
+              </Link>
+            </p>
+          ) : (
+            <p className="text-sm text-muted-foreground">Internal tool. Accounts are created by an administrator.</p>
+          )}
         </div>
         <Suspense>
           <NoAccessNotice />
         </Suspense>
         <LoginForm microsoft={microsoftConfigured} password={passwordLoginEnabled} />
+        {demoMode() && (
+          <p className="text-sm">
+            <Link href="/welcome" className="underline underline-offset-2">
+              What is Align? Try the demo
+            </Link>
+          </p>
+        )}
       </div>
     </main>
   );

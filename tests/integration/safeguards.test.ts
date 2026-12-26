@@ -127,9 +127,9 @@ describe.skipIf(!hasDb)("safeguards", () => {
       const team = await freshTeam();
       const [other] = await db
         .insert(project)
-        .values({ key: `O${crypto.randomUUID().slice(0, 6).toUpperCase()}`, name: "Other (test)", ownerId: team.product.id })
+        .values({ key: `O${crypto.randomUUID().slice(0, 6).toUpperCase()}`, name: "Other (test)", ownerId: team.product.id, orgId: team.org.id })
         .returning();
-      await db.insert(projectMember).values([team.product, team.backend, team.qa].map((m) => ({ projectId: other.id, userId: m.id })));
+      await db.insert(projectMember).values([team.product, team.backend, team.qa].map((m) => ({ projectId: other.id, userId: m.id, orgId: team.org.id })));
       const [f] = await db.insert(feature).values({ projectId: other.id, name: "Rooms" }).returning();
       const here = await agreed(team);
       const read = await agreed(team);

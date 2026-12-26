@@ -1,8 +1,10 @@
 import "server-only";
-import { betterAuth } from "better-auth";
+import { betterAuth, type BetterAuthPlugin } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthEndpoint, createAuthMiddleware } from "better-auth/api";
+import { setSessionCookie } from "better-auth/cookies";
 import { nextCookies } from "better-auth/next-js";
+import { z } from "zod";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
 import { clearSignInAttempts, countSignInAttempt } from "./sign-in-limit";
@@ -13,6 +15,25 @@ export const passwordLoginEnabled = process.env.AUTH_PASSWORD_LOGIN === "true";
 export const microsoftConfigured = Boolean(
   process.env.MICROSOFT_CLIENT_ID && process.env.MICROSOFT_CLIENT_SECRET && process.env.MICROSOFT_TENANT_ID,
 );
+
+/**
+ * Signs someone in without a password: the people of a demo, and whoever just created an organization.
+ * Server-only: it has no web address, so only our own code can call it, after its own checks.
+ */
+const startSession = {
+  id: "start-session",
+  endpoints: {
+    startSession: createAuthEndpoint.serverOnly({ method: "POST", body: z.object({ userId: z.string() }) }, async (ctx) => {
+      const { internalAdapter, authCookies, secret } = ctx.context;
+      const user = await internalAdapter.findUserById(ctx.body.userId);
+      if (!user) throw new APIError("NOT_FOUND");
+      const earlier = await ctx.getSignedCookie(authCookies.sessionToken.name, secret);
+      await setSessionCookie(ctx, { session: await internalAdapter.createSession(user.id), user });
+      if (earlier) await internalAdapter.deleteSession(earlier);
+      return ctx.json({ ok: true });
+    }),
+  },
+} satisfies BetterAuthPlugin;
 
 export const auth = betterAuth({
   appName: "Align",
@@ -44,6 +65,8 @@ export const auth = betterAuth({
     // First SSO sign-in links to the admin-created user with the same email.
     accountLinking: { enabled: true, trustedProviders: ["microsoft"] },
   },
+  // Our own column. Better Auth must know it is there, but never sets it from a request or returns it.
+  user: { additionalFields: { orgId: { type: "string", required: true, input: false, returned: false } } },
   // Names identify who proposed, agreed and acknowledged: only an administrator sets them.
   disabledPaths: ["/update-user"],
   session: { expiresIn: 60 * 60 * 24 * 7, updateAge: 60 * 60 * 24 },
@@ -66,5 +89,5 @@ export const auth = betterAuth({
     }),
   },
   advanced: { useSecureCookies: process.env.NODE_ENV === "production" },
-  plugins: [nextCookies()],
+  plugins: [startSession, nextCookies()], // nextCookies must be the last one
 });

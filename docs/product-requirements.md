@@ -6,7 +6,7 @@ Status of this document: describes what the code implements. Pilot success crite
 
 ## Users and roles
 
-Roles are workspace-wide (a user may hold several). Project access is separate: a user sees a project only as a member, and admins see all projects.
+Everyone belongs to one organization and sees nothing of the others. Roles apply to the whole organization (a user may hold several). Project access is separate: a user sees a project only as a member, and admins see all projects of their organization.
 
 | Role | Purpose in Align |
 | --- | --- |

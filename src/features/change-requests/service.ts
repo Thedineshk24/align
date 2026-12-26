@@ -15,10 +15,12 @@ import {
 } from "@/db/schema";
 import { type Actor, assertProjectAccess, canDecide, fail, hasRole, pgCode } from "@/features/access";
 import { audit, notify } from "@/features/events";
+import { nextNumber } from "@/features/organizations/service";
 import { developmentStarted, loadRequirement } from "@/features/requirements/service";
+import { requireSmall } from "@/features/limits";
 import { parseInput } from "@/features/validate";
 import { diffSnapshots } from "./diff";
-import { impactSchema, type ProposalPatch, proposalPatchSchema } from "./schemas";
+import { decisionReasonSchema, impactSchema, type ProposalPatch, proposalPatchSchema } from "./schemas";
 
 const OPEN = ["draft", "pending_review"] as const;
 type CR = typeof changeRequest.$inferSelect;
@@ -30,7 +32,7 @@ const kindLabel = (k: CR["kind"]) => (k === "design" ? "Design change" : k === "
 async function loadCr(conn: Conn, actor: Actor, crId: string) {
   const [cr] = await conn.select().from(changeRequest).where(eq(changeRequest.id, crId));
   if (!cr) return fail("not_found", "Change request not found.");
-  const { req, proj } = await loadRequirement(conn, actor, cr.requirementId);
+  const { req, proj } = await loadRequirement(conn, actor, cr.requirementId, "Change request not found.");
   return { cr, req, proj };
 }
 
@@ -64,8 +66,9 @@ function assertReady(cr: CR, base: Version | null) {
 export async function proposeChange(db: DB, actor: Actor, input: { requirementId: string; kind: "requirement" | "design" }) {
   const { req } = await loadRequirement(db, actor, input.requirementId);
   return db.transaction(async (tx) => {
-    // One at a time per requirement, and look before inserting: a refused insert would use up a CR number.
-    const [locked] = await tx.select({ currentVersionId: requirement.currentVersionId }).from(requirement).where(eq(requirement.id, req.id)).for("update");
+    // One at a time per requirement, and look before inserting, so the person is told which proposal is open.
+    // "no key update" lets others still refer to the requirement: a plain "update" could deadlock with nextNumber().
+    const [locked] = await tx.select({ currentVersionId: requirement.currentVersionId }).from(requirement).where(eq(requirement.id, req.id)).for("no key update");
     if (!locked.currentVersionId) return fail("invalid", "This requirement has no agreed baseline yet: edit its open baseline draft instead.");
     const [open] = await tx
       .select({ number: changeRequest.number })
@@ -76,6 +79,8 @@ export async function proposeChange(db: DB, actor: Actor, input: { requirementId
     const [cr] = await tx
       .insert(changeRequest)
       .values({
+        orgId: actor.orgId,
+        number: await nextNumber(tx, actor.orgId, "change"),
         projectId: req.projectId,
         requirementId: req.id,
         kind: input.kind,
@@ -106,6 +111,7 @@ export async function updateProposal(db: DB, actor: Actor, crId: string, expecte
       .where(and(eq(changeRequest.id, crId), eq(changeRequest.revision, expectedRevision), inArray(changeRequest.status, [...OPEN])))
       .returning();
     if (!updated) return fail("conflict", "This proposal was changed or decided since you opened it. Reload to see the latest version.");
+    requireSmall(actor, [updated.title, updated.businessRule, updated.notes, updated.acceptanceCriteria, updated.designRefs, updated.reason]);
     if (workItemIds) {
       await tx.delete(changeRequestWorkItem).where(eq(changeRequestWorkItem.changeRequestId, crId));
       if (workItemIds.length) {
@@ -198,7 +204,7 @@ export async function recordImpact(
 async function lockForDecision(tx: Conn, actor: Actor, crId: string) {
   const [cr] = await tx.select().from(changeRequest).where(eq(changeRequest.id, crId)).for("update");
   if (!cr) return fail("not_found", "Change request not found.");
-  const proj = await assertProjectAccess(tx, actor, cr.projectId);
+  const proj = await assertProjectAccess(tx, actor, cr.projectId, "Change request not found.");
   const [req] = await tx.select().from(requirement).where(eq(requirement.id, cr.requirementId)).for("update");
   if (!canDecide(actor, req, proj)) fail("forbidden", "Only the requirement owner or project owner can decide on changes.");
   if (!(OPEN as readonly string[]).includes(cr.status)) fail("conflict", `CR-${cr.number} has already been ${cr.status.replace("_", " ")}.`);
@@ -211,6 +217,7 @@ async function lockForDecision(tx: Conn, actor: Actor, crId: string) {
  * acknowledgements, notifies stakeholders and audits — all or nothing.
  */
 export async function acceptChange(db: DB, actor: Actor, crId: string, input: { expectedRevision: number; reason: string }) {
+  const reason = parseInput(decisionReasonSchema, input.reason);
   return db.transaction(async (tx) => {
     const { cr, req } = await lockForDecision(tx, actor, crId);
     if (cr.revision !== input.expectedRevision)
@@ -261,7 +268,7 @@ export async function acceptChange(db: DB, actor: Actor, crId: string, input: { 
         resultingVersionId: v.id,
         decidedBy: actor.id,
         decidedAt: now,
-        decisionReason: input.reason.trim(),
+        decisionReason: reason,
         afterDevStart: inDev,
         updatedAt: now,
       })
@@ -308,7 +315,8 @@ export async function acceptChange(db: DB, actor: Actor, crId: string, input: { 
 }
 
 export async function deferChange(db: DB, actor: Actor, crId: string, input: { reason: string }) {
-  if (!input.reason.trim()) fail("invalid", "Give a reason for deferring.");
+  const reason = parseInput(decisionReasonSchema, input.reason);
+  if (!reason) fail("invalid", "Give a reason for deferring.");
   await db.transaction(async (tx) => {
     const { cr, req } = await lockForDecision(tx, actor, crId);
     if (cr.kind === "baseline") fail("invalid", "A baseline cannot be deferred; keep refining it or accept it.");
@@ -319,7 +327,7 @@ export async function deferChange(db: DB, actor: Actor, crId: string, input: { r
         status: "deferred",
         decidedBy: actor.id,
         decidedAt: now,
-        decisionReason: input.reason.trim(),
+        decisionReason: reason,
         afterDevStart: developmentStarted(req),
         updatedAt: now,
       })
@@ -331,7 +339,7 @@ export async function deferChange(db: DB, actor: Actor, crId: string, input: { r
       title: `CR-${cr.number} deferred: REQ-${req.number} stays on its current version`,
       href: crHref(cr.number),
     });
-    await audit(tx, { projectId: cr.projectId, actorId: actor.id, entityType: "change_request", entityId: cr.id, action: "deferred", data: { reason: input.reason.trim() } });
+    await audit(tx, { projectId: cr.projectId, actorId: actor.id, entityType: "change_request", entityId: cr.id, action: "deferred", data: { reason } });
   });
 }
 

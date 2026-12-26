@@ -1,8 +1,8 @@
 import { and, eq } from "drizzle-orm";
 import type { Conn } from "@/db";
-import { project, projectMember, type Role } from "@/db/schema";
+import { type OrgKind, project, projectMember, type Role } from "@/db/schema";
 
-export type Actor = { id: string; name: string; email: string; roles: Role[] };
+export type Actor = { id: string; name: string; email: string; roles: Role[]; orgId: string; orgKind: OrgKind };
 
 export type ErrorCode = "forbidden" | "not_found" | "conflict" | "invalid";
 
@@ -27,17 +27,23 @@ export function requireRole(actor: Actor, ...roles: Role[]) {
   if (!isAdmin(actor) && !hasRole(actor, ...roles)) fail("forbidden", `Requires role: ${roles.join(" or ")}.`);
 }
 
-/** Admins can see every project (they manage membership); everyone else needs membership. */
-export async function assertProjectAccess(conn: Conn, actor: Actor, projectId: string) {
-  const [p] = await conn.select().from(project).where(eq(project.id, projectId));
-  if (!p) return fail("not_found", "Project not found.");
+/**
+ * Admins can see every project of their organization (they manage membership); everyone else needs
+ * membership. `missing` is what the caller was looking for: something of another organization, or of a
+ * project the person is not in, gets the same answer as something that does not exist.
+ */
+export async function assertProjectAccess(conn: Conn, actor: Actor, projectId: string, missing = "Project not found.") {
+  const [p] = await conn
+    .select()
+    .from(project)
+    .where(and(eq(project.id, projectId), eq(project.orgId, actor.orgId)));
+  if (!p) return fail("not_found", missing);
   if (isAdmin(actor)) return p;
   const [m] = await conn
     .select({ userId: projectMember.userId })
     .from(projectMember)
     .where(and(eq(projectMember.projectId, projectId), eq(projectMember.userId, actor.id)));
-  // Same message as missing: do not reveal which projects exist.
-  if (!m) fail("not_found", "Project not found.");
+  if (!m) fail("not_found", missing);
   return p;
 }
 

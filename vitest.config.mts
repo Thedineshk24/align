@@ -20,7 +20,8 @@ export default defineConfig({
     // Integration tests share one database branch; run files sequentially.
     fileParallelism: false,
     // Generous: from a developer laptop each query can be ~300 ms away from Neon us-east-2.
-    testTimeout: 180_000,
-    hookTimeout: 60_000,
+    // One demo copy is about 470 of them, one after the other.
+    testTimeout: 600_000,
+    hookTimeout: 300_000,
   },
 });

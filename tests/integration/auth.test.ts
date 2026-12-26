@@ -56,6 +56,17 @@ describe.skipIf(!hasDb)("sign-in and profile", () => {
     expect((await db.select().from(user).where(eq(user.id, uma.id)))[0].name).toBe("Uma");
   });
 
+  it("keeps the organization out of the session it returns", async () => {
+    const uma = await account("Uma");
+    const signedIn = await signIn(uma.email, PASSWORD);
+    const cookie = signedIn.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+    const session = await handler(new Request("http://localhost:3000/api/auth/get-session", { headers: { cookie } }));
+    const body = (await session.json()) as { user: Record<string, unknown> };
+    expect(body.user.id).toBe(uma.id);
+    expect(body.user).not.toHaveProperty("orgId");
+    expect(await signedIn.json()).not.toHaveProperty("user.orgId");
+  });
+
   it("limits password guesses per account, whatever address they claim to come from", async () => {
     const uma = await account("Uma");
     const bo = await account("Bo");

@@ -4,9 +4,12 @@ import { convertFindingAction, dismissFindingAction, runAiReviewAction } from "@
 import { aiConfig } from "@/features/ai-review/config";
 import type { RequirementPage } from "@/features/requirements/queries";
 import { formatDateTime, humanize } from "@/lib/format";
+import { requireActor } from "@/lib/session";
 
-export function AiReviewPanel({ page }: { page: RequirementPage }) {
-  const enabled = aiConfig() !== null;
+export async function AiReviewPanel({ page }: { page: RequirementPage }) {
+  const ai = aiConfig();
+  const enabled = ai !== null;
+  const { orgKind } = await requireActor();
   const latest = page.reviews[0];
   const open = page.reviews.flatMap((r) => r.findings.filter((f) => f.status === "open").map((f) => ({ ...f, review: r })));
   return (
@@ -18,6 +21,11 @@ export function AiReviewPanel({ page }: { page: RequirementPage }) {
         </ActionForm>
       ) : undefined}
     >
+      {ai && orgKind !== "private" && (
+        <p className="text-xs text-muted-foreground">
+          This text is sent to {ai.provider === "gemini" ? "Google Gemini" : "Azure OpenAI"}. Don’t include anything confidential.
+        </p>
+      )}
       {!enabled && (
         <Empty>
           Live analysis is disabled: no approved AI provider is configured for this environment. Requirements and changes work normally without it.

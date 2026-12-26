@@ -17,6 +17,10 @@ const plain: z.core.$ZodErrorMap = (iss) => {
   return "This form is out of date. Reload the page and try again.";
 };
 
+/** A name on one line. Postgres cannot store some of the hidden characters at all. */
+export const nameSchema = (missing: string) =>
+  z.string().trim().min(1, missing).max(120).refine((v) => !/\p{Cc}/u.test(v), "Names cannot contain line breaks or hidden characters.");
+
 /** The checked input, or a refusal with the first problem in plain words. */
 export function parseInput<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
   const parsed = schema.safeParse(input, { error: plain });

@@ -84,17 +84,19 @@ export function SubmitButton({
   children,
   variant = "default",
   size = "sm",
+  busy = "Working…",
   className,
 }: {
   children: ReactNode;
   variant?: "default" | "outline" | "secondary" | "ghost" | "destructive";
-  size?: "sm" | "default" | "xs";
+  size?: "sm" | "default" | "xs" | "lg";
+  busy?: string;
   className?: string;
 }) {
   const { pending } = useFormStatus();
   return (
     <Button type="submit" variant={variant} size={size} disabled={pending} focusableWhenDisabled aria-busy={pending} className={className}>
-      {pending ? "Working…" : children}
+      {pending ? busy : children}
     </Button>
   );
 }

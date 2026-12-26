@@ -26,18 +26,61 @@ const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" 
 const createdAt = () => ts("created_at").notNull().defaultNow();
 
 // ---------------------------------------------------------------------------
+// Organizations: everyone and everything belongs to exactly one
+// ---------------------------------------------------------------------------
+
+/** private: a company's own installation. signup: made on the public sign-up page. demo: a visitor's sample copy. */
+export const ORG_KINDS = ["private", "signup", "demo"] as const;
+export type OrgKind = (typeof ORG_KINDS)[number];
+export const orgKindEnum = pgEnum("org_kind", ORG_KINDS);
+
+export const organization = pgTable("organization", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  kind: orgKindEnum("kind").notNull(),
+  createdAt: createdAt(),
+});
+
+/** The last number given out in each organization: every one starts at REQ-1, CR-1 and decision 1. */
+export const orgCounter = pgTable("org_counter", {
+  orgId: uuid("org_id").primaryKey().references(() => organization.id),
+  requirement: integer("requirement").notNull().default(0),
+  change: integer("change").notNull().default(0),
+  decision: integer("decision").notNull().default(0),
+});
+
+/** Hourly and daily limits on what strangers can use up. Sign-in has its own table, which Better Auth clears after minutes. */
+export const usageCount = pgTable(
+  "usage_count",
+  {
+    key: text("key").notNull(),
+    windowStart: ts("window_start").notNull(),
+    count: integer("count").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.key, t.windowStart] }), index().on(t.windowStart)],
+);
+
+const orgId = () => uuid("org_id").notNull().references(() => organization.id);
+
+// ---------------------------------------------------------------------------
 // Better Auth core tables (names/columns follow Better Auth's default schema)
 // ---------------------------------------------------------------------------
 
-export const user = pgTable("user", {
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  email: text("email").notNull().unique(),
-  emailVerified: boolean("email_verified").notNull().default(false),
-  image: text("image"),
-  createdAt: createdAt(),
-  updatedAt: ts("updated_at").notNull().defaultNow(),
-});
+export const user = pgTable(
+  "user",
+  {
+    id: text("id").primaryKey(),
+    /** Ours, not Better Auth's. */
+    orgId: orgId(),
+    name: text("name").notNull(),
+    email: text("email").notNull().unique(),
+    emailVerified: boolean("email_verified").notNull().default(false),
+    image: text("image"),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [unique("user_id_org_uq").on(t.id, t.orgId), index().on(t.orgId)],
+);
 
 export const session = pgTable("session", {
   id: text("id").primaryKey(),
@@ -147,23 +190,40 @@ export const userRole = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.role] })],
 );
 
-export const project = pgTable("project", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  key: varchar("key", { length: 10 }).notNull().unique(),
-  name: text("name").notNull(),
-  description: text("description").notNull().default(""),
-  ownerId: text("owner_id").notNull().references(() => user.id),
-  createdAt: createdAt(),
-});
+export const project = pgTable(
+  "project",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: orgId(),
+    key: varchar("key", { length: 10 }).notNull(),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    ownerId: text("owner_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("project_org_key_uq").on(t.orgId, t.key),
+    unique("project_id_org_uq").on(t.id, t.orgId),
+    // the owner belongs to the same organization
+    foreignKey({ name: "project_owner_org_fk", columns: [t.ownerId, t.orgId], foreignColumns: [user.id, user.orgId] }),
+  ],
+);
 
 export const projectMember = pgTable(
   "project_member",
   {
-    projectId: uuid("project_id").notNull().references(() => project.id, { onDelete: "cascade" }),
-    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull(),
+    userId: text("user_id").notNull(),
+    orgId: uuid("org_id").notNull(),
     addedAt: createdAt(),
   },
-  (t) => [primaryKey({ columns: [t.projectId, t.userId] }), index().on(t.userId)],
+  (t) => [
+    primaryKey({ columns: [t.projectId, t.userId] }),
+    index().on(t.userId),
+    // one organization on both sides
+    foreignKey({ name: "project_member_project_org_fk", columns: [t.projectId, t.orgId], foreignColumns: [project.id, project.orgId] }).onDelete("cascade"),
+    foreignKey({ name: "project_member_user_org_fk", columns: [t.userId, t.orgId], foreignColumns: [user.id, user.orgId] }).onDelete("cascade"),
+  ],
 );
 
 export const feature = pgTable(
@@ -186,10 +246,12 @@ export const requirement = pgTable(
   "requirement",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    number: integer("number").notNull().unique().generatedAlwaysAsIdentity(),
-    projectId: uuid("project_id").notNull().references(() => project.id),
+    orgId: uuid("org_id").notNull(),
+    /** From nextNumber(). */
+    number: integer("number").notNull(),
+    projectId: uuid("project_id").notNull(),
     featureId: uuid("feature_id").notNull(),
-    ownerId: text("owner_id").notNull().references(() => user.id),
+    ownerId: text("owner_id").notNull(),
     status: requirementStatusEnum("status").notNull().default("draft"),
     currentVersionId: uuid("current_version_id"),
     devStartedAt: ts("dev_started_at"),
@@ -198,7 +260,10 @@ export const requirement = pgTable(
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t): PgTableExtraConfigValue[] => [
+    unique("requirement_org_number_uq").on(t.orgId, t.number),
     unique("requirement_id_project_uq").on(t.id, t.projectId),
+    foreignKey({ name: "requirement_project_org_fk", columns: [t.projectId, t.orgId], foreignColumns: [project.id, project.orgId] }),
+    foreignKey({ name: "requirement_owner_org_fk", columns: [t.ownerId, t.orgId], foreignColumns: [user.id, user.orgId] }),
     foreignKey({ columns: [t.featureId, t.projectId], foreignColumns: [feature.id, feature.projectId] }),
     // current version must belong to this requirement
     foreignKey({
@@ -273,7 +338,9 @@ export const changeRequest = pgTable(
   "change_request",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    number: integer("number").notNull().unique().generatedAlwaysAsIdentity(),
+    orgId: uuid("org_id").notNull(),
+    /** From nextNumber(). */
+    number: integer("number").notNull(),
     projectId: uuid("project_id").notNull(),
     requirementId: uuid("requirement_id").notNull(),
     kind: crKindEnum("kind").notNull(),
@@ -299,7 +366,9 @@ export const changeRequest = pgTable(
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t): PgTableExtraConfigValue[] => [
+    unique("change_request_org_number_uq").on(t.orgId, t.number),
     unique("change_request_id_req_uq").on(t.id, t.requirementId),
+    foreignKey({ name: "change_request_project_org_fk", columns: [t.projectId, t.orgId], foreignColumns: [project.id, project.orgId] }),
     foreignKey({ columns: [t.requirementId, t.projectId], foreignColumns: [requirement.id, requirement.projectId] }),
     foreignKey({
       name: "change_request_base_version_fk",
@@ -460,17 +529,26 @@ export const discussionReply = pgTable("discussion_reply", {
   createdAt: createdAt(),
 });
 
-export const decision = pgTable("decision", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  number: integer("number").notNull().unique().generatedAlwaysAsIdentity(),
-  projectId: uuid("project_id").notNull().references(() => project.id),
-  description: text("description").notNull(),
-  reason: text("reason").notNull(),
-  ownerId: text("owner_id").notNull().references(() => user.id),
-  discussionId: uuid("discussion_id").references(() => discussion.id),
-  changeRequestId: uuid("change_request_id").references(() => changeRequest.id),
-  createdAt: createdAt(),
-});
+export const decision = pgTable(
+  "decision",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull(),
+    /** From nextNumber(). */
+    number: integer("number").notNull(),
+    projectId: uuid("project_id").notNull(),
+    description: text("description").notNull(),
+    reason: text("reason").notNull(),
+    ownerId: text("owner_id").notNull().references(() => user.id),
+    discussionId: uuid("discussion_id").references(() => discussion.id),
+    changeRequestId: uuid("change_request_id").references(() => changeRequest.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("decision_org_number_uq").on(t.orgId, t.number),
+    foreignKey({ name: "decision_project_org_fk", columns: [t.projectId, t.orgId], foreignColumns: [project.id, project.orgId] }),
+  ],
+);
 
 export const decisionRequirement = pgTable(
   "decision_requirement",

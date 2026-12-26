@@ -13,16 +13,18 @@ import {
   workItemRef,
 } from "@/db/schema";
 import { type Actor, assertProjectAccess, canDecide, fail, hasRole, isProjectMember, pgCode, requireRole } from "@/features/access";
-import { proposalPatchSchema } from "@/features/change-requests/schemas";
+import { linkSchema, proposalPatchSchema } from "@/features/change-requests/schemas";
 import { audit } from "@/features/events";
+import { nextNumber } from "@/features/organizations/service";
+import { requireSmall } from "@/features/limits";
 import { parseInput } from "@/features/validate";
 import { refNumber } from "@/lib/refs";
 import { adoOrganisation, parseAdoWorkItemUrl } from "@/lib/urls";
 
-export async function loadRequirement(conn: Conn, actor: Actor, requirementId: string) {
+export async function loadRequirement(conn: Conn, actor: Actor, requirementId: string, missing = "Requirement not found.") {
   const [req] = await conn.select().from(requirement).where(eq(requirement.id, requirementId));
-  if (!req) return fail("not_found", "Requirement not found.");
-  const proj = await assertProjectAccess(conn, actor, req.projectId);
+  if (!req) return fail("not_found", missing);
+  const proj = await assertProjectAccess(conn, actor, req.projectId, missing);
   return { req, proj };
 }
 
@@ -69,14 +71,25 @@ export async function createRequirement(
     acceptanceCriteria: criteria.map((text) => ({ id: randomUUID(), text })),
   });
 
+  requireSmall(actor, content);
+
   return db.transaction(async (tx) => {
     const [req] = await tx
       .insert(requirement)
-      .values({ projectId: input.projectId, featureId: input.featureId, ownerId, createdBy: actor.id })
+      .values({
+        orgId: actor.orgId,
+        number: await nextNumber(tx, actor.orgId, "requirement"),
+        projectId: input.projectId,
+        featureId: input.featureId,
+        ownerId,
+        createdBy: actor.id,
+      })
       .returning();
     const [cr] = await tx
       .insert(changeRequest)
       .values({
+        orgId: actor.orgId,
+        number: await nextNumber(tx, actor.orgId, "change"),
         projectId: input.projectId,
         requirementId: req.id,
         kind: "baseline",
@@ -159,7 +172,7 @@ export async function removeStakeholder(db: DB, actor: Actor, requirementId: str
   });
 }
 
-const workItemText = z.object({ title: z.string().trim().max(200).default(""), type: z.string().trim().max(50).default("") });
+const workItemText = z.object({ url: linkSchema, title: z.string().trim().max(200).default(""), type: z.string().trim().max(50).default("") });
 
 export async function addWorkItem(
   db: DB,
@@ -169,7 +182,7 @@ export async function addWorkItem(
   const { req } = await loadRequirement(db, actor, input.requirementId);
   const adoId = parseAdoWorkItemUrl(input.url);
   if (!adoId) return fail("invalid", "Enter an Azure DevOps work item URL (…/_workitems/edit/<id>).");
-  const { title, type } = parseInput(workItemText, { title: input.title, type: input.type });
+  const { url, title, type } = parseInput(workItemText, { url: input.url, title: input.title, type: input.type });
   try {
     const [wi] = await db
       .insert(workItemRef)
@@ -178,7 +191,7 @@ export async function addWorkItem(
         requirementId: req.id,
         adoId,
         org: adoOrganisation(input.url),
-        url: input.url.trim(),
+        url,
         relation: input.relation,
         title,
         type,
@@ -196,7 +209,7 @@ export async function addWorkItem(
 export async function removeWorkItem(db: DB, actor: Actor, workItemId: string) {
   const [wi] = await db.select().from(workItemRef).where(eq(workItemRef.id, workItemId));
   if (!wi) return fail("not_found", "Work item link not found.");
-  await loadRequirement(db, actor, wi.requirementId);
+  await loadRequirement(db, actor, wi.requirementId, "Work item link not found.");
   try {
     await db.delete(workItemRef).where(eq(workItemRef.id, workItemId));
   } catch (e) {

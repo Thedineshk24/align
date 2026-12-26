@@ -4,6 +4,7 @@ import type { DB } from "@/db";
 import { changeRequest, decision, decisionRequirement, discussion, discussionReply, requirement } from "@/db/schema";
 import { type Actor, assertProjectAccess, canDecide, fail, isProjectMember, requireRole } from "@/features/access";
 import { audit, notify } from "@/features/events";
+import { nextNumber } from "@/features/organizations/service";
 import { loadRequirement } from "@/features/requirements/service";
 import { parseInput } from "@/features/validate";
 
@@ -45,7 +46,7 @@ export async function createDiscussion(
 async function loadDiscussion(db: DB, actor: Actor, discussionId: string) {
   const [d] = await db.select().from(discussion).where(eq(discussion.id, discussionId));
   if (!d) return fail("not_found", "Discussion not found.");
-  const { req, proj } = await loadRequirement(db, actor, d.requirementId);
+  const { req, proj } = await loadRequirement(db, actor, d.requirementId, "Discussion not found.");
   return { d, req, proj };
 }
 
@@ -104,6 +105,8 @@ export async function recordDecision(db: DB, actor: Actor, input: z.input<typeof
     const [dec] = await tx
       .insert(decision)
       .values({
+        orgId: actor.orgId,
+        number: await nextNumber(tx, actor.orgId, "decision"),
         projectId: p.projectId,
         description: p.description,
         reason: p.reason,

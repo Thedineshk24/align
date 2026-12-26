@@ -4,6 +4,10 @@ import { isDesignUrl } from "@/lib/urls";
 
 const text = (max: number, what: string) => z.string().trim().max(max, `${what} can have at most ${max} characters.`);
 
+/** Why a change was accepted or deferred. */
+export const decisionReasonSchema = text(2000, "The reason");
+export const linkSchema = text(2048, "A link");
+
 export const criterionSchema = z.object({
   id: z.uuid(),
   text: text(1000, "Each acceptance criterion").min(1, "Acceptance criteria cannot be empty."),
@@ -11,12 +15,10 @@ export const criterionSchema = z.object({
 
 export const designRefSchema = z.object({
   id: z.uuid(),
-  url: z.string().trim().refine(isDesignUrl, "Design links must start with https:// and cannot contain a user name or hidden characters."),
+  url: linkSchema.refine(isDesignUrl, "Design links must start with https:// and cannot contain a user name or hidden characters."),
   label: text(200, "A design label").min(1, "Give each design reference a label."),
   figmaVersion: text(200, "An agreed design version").optional(),
-  screenshotUrl: z
-    .string()
-    .trim()
+  screenshotUrl: linkSchema
     .refine((v) => v === "" || isDesignUrl(v), "Screenshot links must start with https:// and cannot contain a user name or hidden characters.")
     .optional(),
   note: text(1000, "A design note").optional(),

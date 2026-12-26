@@ -2,6 +2,7 @@ import "server-only";
 import { revalidatePath } from "next/cache";
 import { db, type DB } from "@/db";
 import { type Actor, pgCode } from "@/features/access";
+import { countSave } from "@/features/limits";
 import { expectedMessage } from "@/lib/action-error";
 import { requireActor } from "@/lib/session";
 
@@ -14,6 +15,7 @@ export type ActionState = { ok?: string; error?: string; at?: number } | null;
 export async function act(fn: (db: DB, actor: Actor) => Promise<string | void>): Promise<ActionState> {
   const actor = await requireActor();
   try {
+    await countSave(db, actor);
     const ok = (await fn(db, actor)) ?? "Saved.";
     revalidatePath("/", "layout");
     return { ok, at: Date.now() };

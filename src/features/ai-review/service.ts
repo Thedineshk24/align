@@ -1,9 +1,10 @@
-import { and, count, desc, eq, gt, inArray, ne } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import { z } from "zod";
 import type { Conn, DB } from "@/db";
 import { aiFinding, aiReview, changeRequest, discussion, requirement, requirementVersion } from "@/db/schema";
 import { type Actor, fail } from "@/features/access";
 import { audit } from "@/features/events";
+import { countUse, DAY, HOUR, type Limit } from "@/features/limits";
 import { loadRequirement } from "@/features/requirements/service";
 
 export const FINDING_CATEGORIES = [
@@ -37,6 +38,21 @@ export type Finding = z.infer<typeof findingSchema>;
 export type Reviewer = { model: string; review: (prompt: { system: string; user: string }) => Promise<Finding[]> };
 
 const HOURLY_LIMIT = 10;
+
+/**
+ * Counted before the provider is asked, so reviews sent together cannot slip past. Demos and sign-ups are strangers
+ * on the owner's AI allowance and share a daily one. A company's own installation pays for itself.
+ */
+function limitsFor(actor: Actor): Limit[] {
+  const person: Limit = { key: `ai:person:${actor.id}`, max: HOURLY_LIMIT, windowMs: HOUR, message: `AI review is limited to ${HOURLY_LIMIT} runs per hour per person.` };
+  if (actor.orgKind === "private") return [person];
+  const own = (max: number, message: string): Limit => ({ key: `ai:org:${actor.orgId}`, max, windowMs: DAY, message });
+  const shared: Limit[] =
+    actor.orgKind === "demo"
+      ? [own(15, "This demo's AI reviews are used up for today."), { key: "ai:demo", max: 100, windowMs: DAY, message: "The demo's AI reviews are used up for today." }]
+      : [own(20, "Your organization's AI reviews are used up for today.")];
+  return [person, ...shared, { key: "ai:public", max: 150, windowMs: DAY, message: "AI reviews are used up for today. Everything else works." }];
+}
 
 export const SYSTEM_PROMPT = `You review software requirements for a product team before engineering builds them.
 Find ambiguities, contradictions, missing acceptance criteria, unhandled edge cases, dependencies,
@@ -79,12 +95,6 @@ export async function runAiReview(db: DB, actor: Actor, requirementId: string, r
   if (!reviewer) return fail("invalid", "AI review is not configured for this environment.");
   const { req } = await loadRequirement(db, actor, requirementId);
 
-  const [{ n }] = await db
-    .select({ n: count() })
-    .from(aiReview)
-    .where(and(eq(aiReview.createdBy, actor.id), gt(aiReview.createdAt, new Date(Date.now() - 3600_000))));
-  if (n >= HOURLY_LIMIT) fail("conflict", `AI review is limited to ${HOURLY_LIMIT} runs per hour per person.`);
-
   const [open] = await db
     .select()
     .from(changeRequest)
@@ -94,6 +104,7 @@ export async function runAiReview(db: DB, actor: Actor, requirementId: string, r
     : null;
   const subject = open ?? current;
   if (!subject) return fail("invalid", "Nothing to review yet.");
+  await countUse(db, limitsFor(actor));
 
   const related = await db
     .select({ number: requirement.number, title: requirementVersion.title, businessRule: requirementVersion.businessRule })
@@ -149,7 +160,7 @@ async function loadFinding(db: DB, actor: Actor, findingId: string) {
     .innerJoin(aiReview, eq(aiReview.id, aiFinding.reviewId))
     .where(eq(aiFinding.id, findingId));
   if (!row) return fail("not_found", "Finding not found.");
-  const { req } = await loadRequirement(db, actor, row.requirementId);
+  const { req } = await loadRequirement(db, actor, row.requirementId, "Finding not found.");
   if (row.finding.status !== "open") fail("conflict", "This finding has already been handled.");
   return { finding: row.finding, req };
 }
@@ -186,8 +197,4 @@ export async function convertFindingToDiscussion(db: DB, actor: Actor, findingId
     await tx.update(aiFinding).set({ discussionId: d.id }).where(eq(aiFinding.id, findingId));
     return d;
   });
-}
-
-export async function latestReviews(db: DB, requirementId: string) {
-  return db.select().from(aiReview).where(eq(aiReview.requirementId, requirementId)).orderBy(desc(aiReview.createdAt)).limit(5);
 }

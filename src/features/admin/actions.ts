@@ -3,6 +3,7 @@
 import type { Role } from "@/db/schema";
 import { act, type ActionState, str } from "@/lib/action";
 import { passwordLoginEnabled } from "@/lib/auth";
+import { renameOrganization } from "@/features/organizations/service";
 import { createFeature, createProject, createUser, revokeSessions, setProjectMember, setUserRoles } from "./service";
 
 const roles = (fd: FormData) => fd.getAll("roles").map(String) as Role[];
@@ -16,8 +17,15 @@ export async function createUserAction(_: ActionState, fd: FormData) {
       roles: roles(fd),
       password: passwordLoginEnabled && password ? password : undefined,
     });
-    return "User created. They can sign in with company SSO (or the password you set, if password sign-in is enabled).";
+    if (actor.orgKind === "demo") return "Added. Add them to a project below, then act as them from the bar at the top.";
+    return actor.orgKind === "signup"
+      ? "User created. They can sign in with their email and the password you set."
+      : "User created. They can sign in with company SSO (or the password you set, if password sign-in is enabled).";
   });
+}
+
+export async function renameOrganizationAction(_: ActionState, fd: FormData) {
+  return act((db, actor) => renameOrganization(db, actor, str(fd, "name")));
 }
 
 export async function setRolesAction(_: ActionState, fd: FormData) {

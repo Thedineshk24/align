@@ -2,13 +2,16 @@ import "server-only";
 import { inArray, type SQL, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { db } from "@/db";
-import { projectMember, user, userRole, type Role } from "@/db/schema";
+import { project, projectMember, user, userRole, type Role } from "@/db/schema";
 import { type Actor, isAdmin } from "@/features/access";
 
-/** SQL condition limiting rows to projects the actor may see. */
+/** SQL condition limiting rows to projects the actor may see: for an admin, all of their own organization. */
 export function visibleProjects(actor: Actor, column: PgColumn): SQL {
-  if (isAdmin(actor)) return sql`true`;
-  return inArray(column, db.select({ id: projectMember.projectId }).from(projectMember).where(sql`${projectMember.userId} = ${actor.id}`));
+  if (isAdmin(actor)) return inArray(column, db.select({ id: project.id }).from(project).where(sql`${project.orgId} = ${actor.orgId}`));
+  return inArray(
+    column,
+    db.select({ id: projectMember.projectId }).from(projectMember).where(sql`${projectMember.userId} = ${actor.id} and ${projectMember.orgId} = ${actor.orgId}`),
+  );
 }
 
 export type Person = { id: string; name: string; email: string; roles: Role[] };

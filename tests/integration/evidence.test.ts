@@ -1,7 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { aiFinding, aiReview, changeRequest, decisionRequirement, discussion, notification } from "@/db/schema";
-import { AppError } from "@/features/access";
+import { type Actor, AppError } from "@/features/access";
 import { createProject, createUser, setProjectMember } from "@/features/admin/service";
 import { convertFindingToDiscussion, dismissFinding, runAiReview, type Reviewer } from "@/features/ai-review/service";
 import { acceptChange } from "@/features/change-requests/service";
@@ -171,14 +171,14 @@ describe.skipIf(!hasDb)("discussions, decisions, AI review, rework, admin", () =
     expect(await code(createUser(db, admin, { name: "Dup", email, roles: [] }))).toBe("conflict");
 
     const p = await createProject(db, admin, { key: `P${crypto.randomUUID().slice(0, 5).replace(/-/g, "")}`, name: "Pilot", ownerId: t.product.id });
-    const newcomer = { id, name: "New Dev", email, roles: ["frontend" as const] };
+    const newcomer: Actor = { ...admin, id, name: "New Dev", email, roles: ["frontend"] };
     expect(await code(createDiscussionOnProject(p.id, newcomer))).toBe("not_found");
     await setProjectMember(db, admin, p.id, id, true);
     expect(await code(setProjectMember(db, admin, p.id, t.product.id, false))).toBe("invalid");
   });
 
   // A non-member probing a project they cannot see gets "not found", not "forbidden".
-  async function createDiscussionOnProject(projectId: string, actor: { id: string; name: string; email: string; roles: ("frontend")[] }) {
+  async function createDiscussionOnProject(projectId: string, actor: Actor) {
     const { assertProjectAccess } = await import("@/features/access");
     return assertProjectAccess(db, actor, projectId);
   }

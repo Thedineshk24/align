@@ -13,13 +13,13 @@ export const metadata: Metadata = { title: "Projects" };
 export default async function ProjectsPage() {
   const actor = await requireActor();
   const projects = await listProjects(actor);
-  const admin = isAdmin(actor) ? await getMembersAdmin() : null;
+  const admin = isAdmin(actor) ? await getMembersAdmin(actor) : null;
   return (
     <>
       <PageHeader title="Projects" />
       <div className="space-y-8 p-6">
         {projects.length === 0 ? (
-          <Empty>You are not a member of any project yet. Ask an administrator to add you.</Empty>
+          <Empty>{admin ? "No projects yet. Create the first one below." : "You are not a member of any project yet. Ask an administrator to add you."}</Empty>
         ) : (
           <ul className="divide-y rounded-md border">
             {projects.map((p) => (

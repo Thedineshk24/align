@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { markRead } from "@/features/notifications/service";
 import { act, type ActionState, str } from "@/lib/action";
 import { auth } from "@/lib/auth";
+import { demoMode } from "@/lib/public-mode";
 
 export async function markReadAction(_: ActionState, fd: FormData) {
   const id = str(fd, "notificationId");
@@ -13,5 +14,5 @@ export async function markReadAction(_: ActionState, fd: FormData) {
 
 export async function signOutAction() {
   await auth.api.signOut({ headers: await headers() });
-  redirect("/login");
+  redirect(demoMode() ? "/" : "/login");
 }

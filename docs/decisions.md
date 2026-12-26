@@ -89,7 +89,7 @@ Short ADRs. Each records a choice that is not obvious from the code. Status is *
 ## 15. Separate `qa-test` Neon branch for integration tests
 
 - **Context:** Integration tests create and mutate rows; running them against `qa` would pollute the seeded QA data.
-- **Decision:** Tests run only on branch `qa-test`. `tests/db-guard.ts` refuses to run if `NEON_BRANCH` is not `qa-test`.
+- **Decision:** Tests run only on branch `qa-test`. `tests/db-guard.ts` refuses to run if `NEON_BRANCH` is not `qa-test`. Browser tests follow the same rule, or use a database on this computer.
 - **Consequences:** Test data is isolated. Schema changes must be applied to `qa-test` too.
 
 ## 16. Timestamps rendered in UTC
@@ -100,6 +100,20 @@ Short ADRs. Each records a choice that is not obvious from the code. Status is *
 
 ## 17. Admin-created accounts only; no public registration
 
+Still the default. Decision 19 adds a sign-up page that an owner can turn on.
+
 - **Context:** The workspace holds internal product decisions.
 - **Decision:** Sign-up is disabled for both password and Microsoft providers. Admins create users in Settings → Members. SSO links to an existing user by email.
 - **Consequences:** Onboarding needs an admin step. An SSO user not created in Align cannot sign in.
+
+## 18. Organizations share one database, separated by rows and paired keys
+
+- **Context:** A public installation needs separate groups of people: visitors of the demo, and organizations that sign up. An admin used to see every project.
+- **Decision:** Each person belongs to one organization. Every query and service checks it, and foreign keys on `(id, org_id)` make the database refuse a mix. A database per organization, and Postgres row-level security, were not chosen: the first cannot be created on a button press, and the second needs a setting on every pooled connection.
+- **Consequences:** A new service function must check the organization; a test fails until it is covered. A person with two organizations needs two email addresses.
+
+## 19. A demo and a sign-up page, both off by default
+
+- **Context:** Judges and other visitors need to try Align without asking for an account. Agreed history cannot be deleted, so a shared demo account would fill up with other people's work.
+- **Decision:** Every visitor gets a private copy of the sample, made by the normal services. Sign-up creates an organization and its first administrator. A company's own installation has neither, unless its owner turns them on.
+- **Consequences:** Public use needs limits (see [architecture](architecture.md#organizations-demo-and-sign-up)). Email addresses are not verified, because Align sends no email.

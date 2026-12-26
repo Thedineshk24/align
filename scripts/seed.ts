@@ -1,9 +1,9 @@
 /**
- * Seeds the synthetic "Events (pilot)" demo project (key EVT) into the Neon `qa` branch.
+ * Seeds the synthetic "Events (pilot)" demo project (key EVT) into a test database.
  *
  * Usage: npm run db:seed   (tsx --env-file=.env.local scripts/seed.ts)
  *
- * Safety: refuses to run unless NEON_BRANCH is "qa"; prints only the endpoint id.
+ * Safety: refuses to run unless NEON_BRANCH is "qa" or "qa-test", or the database is on this computer; prints only the endpoint id.
  * Idempotent: never deletes anything (requirement_version and audit_event are immutable).
  * If EVT exists it is reused; example requirements are only added when the project has none.
  */
@@ -17,6 +17,7 @@ import * as schema from "@/db/schema";
 import { account, feature, project, requirement, type Role, user, userRole } from "@/db/schema";
 import { createProject, createFeature, setProjectMember } from "@/features/admin/service";
 import { acceptChange, updateProposal } from "@/features/change-requests/service";
+import { createOrganization } from "@/features/organizations/service";
 import { addWorkItem, createRequirement } from "@/features/requirements/service";
 
 type DB = NodePgDatabase<typeof schema>;
@@ -31,45 +32,53 @@ const PEOPLE: { name: string; email: string; roles: Role[] }[] = [
 ];
 
 /** Creates the user with a credential account if the email is new; otherwise reuses it. */
-async function ensureUser(db: DB, p: (typeof PEOPLE)[number], password: string): Promise<Actor> {
-  const [existing] = await db.select({ id: user.id }).from(user).where(eq(user.email, p.email));
+async function ensureUser(db: DB, p: (typeof PEOPLE)[number], password: string, orgId: string): Promise<Actor> {
+  const [existing] = await db.select({ id: user.id, orgId: user.orgId }).from(user).where(eq(user.email, p.email));
   if (existing) {
     console.log(`  user ${p.email}: exists`);
-    return { id: existing.id, name: p.name, email: p.email, roles: p.roles };
+    return { id: existing.id, name: p.name, email: p.email, roles: p.roles, orgId: existing.orgId, orgKind: "private" };
   }
   const id = randomUUID();
   const hashed = await hashPassword(password);
   await db.transaction(async (tx) => {
-    await tx.insert(user).values({ id, name: p.name, email: p.email, emailVerified: true });
+    await tx.insert(user).values({ id, orgId, name: p.name, email: p.email, emailVerified: true });
     await tx.insert(userRole).values(p.roles.map((role) => ({ userId: id, role })));
     await tx.insert(account).values({ id: randomUUID(), accountId: id, providerId: "credential", userId: id, password: hashed });
   });
   console.log(`  user ${p.email}: created`);
-  return { id, name: p.name, email: p.email, roles: p.roles };
+  return { id, name: p.name, email: p.email, roles: p.roles, orgId, orgKind: "private" };
+}
+
+/** The organization of the sample people if they exist already, otherwise a new one. */
+async function ensureOrganization(db: DB): Promise<string> {
+  const [known] = await db.select({ id: user.orgId }).from(user).where(eq(user.email, PEOPLE[0].email));
+  if (known) return known.id;
+  return (await createOrganization(db, { name: "Align sample", kind: "private" })).id;
 }
 
 async function main() {
-  if (process.env.NEON_BRANCH !== "qa") {
-    throw new Error(`Refusing to seed: NEON_BRANCH is "${process.env.NEON_BRANCH ?? ""}", expected "qa".`);
-  }
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL is not set in .env.local.");
+  const branch = process.env.NEON_BRANCH ?? "";
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname);
+  if (!local && !["qa", "qa-test"].includes(branch)) throw new Error(`Refusing to seed: NEON_BRANCH is "${branch}", expected "qa" or "qa-test".`);
   const password = process.env.SEED_PASSWORD;
   if (!password || password.length < 12) throw new Error("SEED_PASSWORD must be set in .env.local (at least 12 characters).");
 
-  console.log(`Target: Neon endpoint "${new URL(url).hostname.split(".")[0]}" (branch qa)`);
+  console.log(`Target: Neon endpoint "${new URL(url).hostname.split(".")[0]}" (${local ? "this computer" : `branch ${branch}`})`);
   const pool = new Pool({ connectionString: url.replace("sslmode=require", "sslmode=verify-full"), max: 2 });
   const db = drizzle(pool, { schema });
   try {
     console.log("Users:");
     const actors = new Map<string, Actor>();
-    for (const p of PEOPLE) actors.set(p.name, await ensureUser(db, p, password));
+    const orgId = await ensureOrganization(db);
+    for (const p of PEOPLE) actors.set(p.name, await ensureUser(db, p, password, orgId));
     const admin = actors.get("Admin")!;
     const priya = actors.get("Priya Product")!;
     const others = [...actors.values()].filter((a) => a.id !== priya.id);
 
     console.log("Project:");
-    let [proj] = await db.select().from(project).where(eq(project.key, "EVT"));
+    let [proj] = await db.select().from(project).where(and(eq(project.key, "EVT"), eq(project.orgId, orgId)));
     if (proj) {
       console.log("  EVT exists: skipping creation.");
     } else {

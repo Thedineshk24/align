@@ -18,20 +18,22 @@ Forms are native HTML forms posting to server actions, with `useActionState` (`s
 ## Layout
 
 ```
-src/app/            routes (App Router). (auth) = login, (workspace) = signed-in pages
+src/app/            routes (App Router). (auth) = login and signup, (workspace) = signed-in pages, welcome = landing page, demo = notices
 src/features/       one folder per domain: service.ts (logic), actions.ts (server actions), queries.ts (reads)
-src/features/access.ts   Actor, roles, project access checks, AppError
+src/features/access.ts   Actor (with their organization), roles, project access checks, AppError
+src/features/limits.ts   countUse: limits for demos, sign-ups, AI reviews and what the public saves
+src/lib/public-mode.ts   whether the demo and sign-up are on; the visitor's network address
 src/db/schema.ts    Drizzle schema (source of truth); drizzle/ holds generated SQL
 src/lib/action.ts   act() wrapper: auth, error mapping, revalidation
 src/lib/session.ts  getActor / requireActor (cached per request)
-src/proxy.ts        optimistic redirect to /login when no session cookie
+src/proxy.ts        landing page, public pages that are off, and an optimistic redirect to /login
 ```
 
 ## Request path
 
-1. `src/proxy.ts` redirects requests without a session cookie to `/login`. It only checks that a cookie exists.
-2. Pages call `requireActor()`, which resolves the Better Auth session and the user's roles.
-3. Reads go through `queries.ts` and are filtered by project visibility.
+1. `src/proxy.ts` redirects requests without a session cookie to `/login`, or shows the landing page at `/` when the demo is on. It only checks that a cookie exists. `/welcome`, `/demo/*` and `/signup` say Not found while they are turned off.
+2. Pages call `requireActor()`, which resolves the Better Auth session, the user's roles and their organization.
+3. Reads go through `queries.ts` and are filtered by organization and project visibility.
 4. Writes are server actions that call `act(fn)`. `act` requires a signed-in actor and runs `fn(db, actor)`.
 5. The service checks authorization, validates input with Zod, and writes. Expected failures are `AppError` (`forbidden`, `not_found`, `conflict`, `invalid`) and are shown to the user. Services check input with `parseInput` (`src/features/validate.ts`), which words the first problem plainly. A malformed id or a reference to something that is gone means a stale form: the user is asked to reload (`src/lib/action-error.ts`). Any other error is logged server-side and the user sees "Nothing was saved".
 6. On success `act` revalidates the layout.
@@ -54,12 +56,14 @@ If any step fails, nothing is written. This is why the app needs interactive tra
 
 ## Authorization
 
+Everyone belongs to exactly one organization, and it is the outer wall: an admin sees every project **of their own organization**. Something in another organization gives the same answer as something that does not exist. Queries filter on it, and the database refuses rows that mix two organizations (see [database design](database-design.md)). `tests/integration/separation.test.ts` tries every service function with another organization's ids, and fails when a new function is not added to it.
+
 Checks live in the services, not only in the UI. The UI hides controls using the same helpers.
 
 | Action | Allowed for | Enforced in |
 | --- | --- | --- |
-| See a project and its contents | Admins; members of that project. Others get "not found" | `assertProjectAccess` |
-| Manage users, roles, sessions, projects, project membership | Admin | `requireRole(actor, "admin")` in `admin/service.ts` |
+| See a project and its contents | Admins of its organization; members of that project. Others get "not found" | `assertProjectAccess` |
+| Manage users, roles, sessions, projects, project membership, the organization's name | Admin, in their own organization. The last admin cannot be removed | `requireRole(actor, "admin")` in `admin/service.ts` |
 | Create a feature, a requirement, or record a decision | Product or admin | `requireRole(actor, "product")` |
 | Propose a change, refine an open proposal, add work items, dependencies, or stakeholders | Any project member | `loadRequirement` / `loadCr`. Stakeholder add has no role check |
 | Start development | Requirement owner, project owner, or frontend/backend role | `markDevelopmentStarted` |
@@ -70,7 +74,7 @@ Checks live in the services, not only in the UI. The UI hides controls using the
 | Resolve a discussion | Its author, its assignee, or the owner | `setDiscussionResolved` |
 | Remove a stakeholder | Owner, or the stakeholder removing themself | `removeStakeholder` |
 | Acknowledge a change | The user with a pending acknowledgement for it | `acknowledgeChange` |
-| Run AI review, dismiss or convert a finding | Any project member; AI review limited to 10 runs per hour per user | `runAiReview`, `loadFinding` |
+| Run AI review, dismiss or convert a finding | Any project member; AI review limited to 10 runs per hour per person | `runAiReview`, `loadFinding` |
 | Record rework | Any project member | `recordReworkIncident` |
 
 ## Notifications and audit
@@ -82,15 +86,37 @@ Checks live in the services, not only in the UI. The UI hides controls using the
 
 - `configuredReviewer()` uses Gemini when `GEMINI_API_KEY` is set (`GEMINI_MODEL` changes the model), Azure OpenAI when `AZURE_RESOURCE_NAME`, `AZURE_API_KEY` and `AI_REVIEW_DEPLOYMENT` are all set, and otherwise returns `null` (`config.ts`). The UI then says the reviewer is disabled, and the service refuses to run. Nothing is simulated.
 - Runs are manual. The prompt puts requirement text in delimited blocks and tells the model to treat it as data; text that imitates the block markers is escaped. Output is validated with Zod (max 12 findings) before storage, and a link to a related requirement is kept only if that requirement was in the prompt. A malformed or failed call stores an `ai_review` row with `ok = false` and the error, and changes nothing else.
-- Failed runs count toward the hourly limit.
+- 10 reviews an hour for one person, counted before the provider is asked. Failed ones count too.
+- Demos and organizations that signed up also have daily limits: 15 for one demo, 100 for all demos together, 20 for each organization that signed up, 150 for all of these together. Private organizations have only the hourly one.
 
 ## Authentication details
 
-- `disableSignUp` is set on both password and Microsoft providers. Only existing users can sign in.
+- `disableSignUp` is set on both password and Microsoft providers. Only existing users can sign in. Accounts come from an admin, `npm run org:create`, the sign-up page, or a new demo.
+- `startSession` (`src/lib/auth.ts`) signs someone in without a password: a person in a demo, and whoever just created an organization. It has no web address. Only our own server code can call it, after its own checks.
 - SSO links the Microsoft account to the admin-created user with the same email (`trustedProviders: ["microsoft"]`).
 - Sessions last 7 days, refreshed daily. Auth endpoints are rate-limited in the database: 30 requests per 60 seconds per network address.
 - People cannot rename themselves: Better Auth's `/update-user` is turned off (`disabledPaths`), because history identifies people by name.
 - Cookies are secure when `NODE_ENV` is `production`.
+
+## Organizations, demo and sign-up
+
+- An organization is `private` (created by `org:create`, or existing work after the update), `signup` (created on the public page) or `demo`.
+- **Demo:** the button makes a new organization with sample work through the normal services, then signs the visitor in as Bo. The bar at the top switches between the people of that demo only, and can start over with a new copy. Demo people have no password and made-up addresses.
+- **Sign-up:** makes the organization and its first administrator together, or nothing. Nobody has proven their email address, so accounts made there, or by the admin of such an organization, are stored as unverified. Better Auth never links those to a Microsoft sign-in, so claiming a colleague's address leads nowhere. Sign-up also stays off while Microsoft sign-in is set up.
+- **Limits** are counted in Postgres (`usage_count`), so they hold across servers. Addresses are stored only as a keyed hash. An IPv6 visitor counts by their /64, and also by the /48 around it.
+
+  | What | One address an hour | One IPv6 /48 an hour | Everyone |
+  | --- | --- | --- | --- |
+  | New demos | 10 | 30 | `DEMO_DAILY_LIMIT` a day (200), at most a quarter of them in one hour |
+  | New organizations | 3 | 10 | 50 a day, 15 an hour |
+  | Attempts to sign up | 20 | 60 | 100 in ten minutes |
+  | Saving anything | | | 500 a day for one organization, 1,500 an hour and 10,000 a day for all demos and sign-ups together |
+
+  Also: 12 people in a demo, 50 in an organization that signed up (60 attempts to add someone a day), and 20,000 characters in one requirement.
+- **Storage:** agreed history cannot be deleted, so a full database would stay full for everyone. Demos and sign-ups stop saving once the database reaches `PUBLIC_STORAGE_MB` (350); private organizations go on.
+- **Caches:** the answer at `/` depends on the session, so it is sent with `Cache-Control: private, no-store`. The landing page's own address, `/welcome`, may be cached.
+- The limits for one address work only when `CLIENT_IP_HEADER` names a header the host sets itself. Without it, one person can use up what is meant for everyone: new demos for an hour at a time, and for the day after about four hours.
+- Demo copies and organizations are not removed automatically.
 
 ## Notes and known gaps
 

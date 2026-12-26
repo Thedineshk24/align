@@ -5,6 +5,8 @@
 | Area | What works today |
 | --- | --- |
 | Access | Microsoft Entra ID sign-in and an optional password form, accounts created by an administrator, project membership, rate limits |
+| Organizations | Several in one installation, each with its own people, projects and numbers. Created with a command, or on a sign-up page that is off by default |
+| Demo | A landing page and a private copy of the sample for each visitor. Off by default |
 | Requirements | Projects, features, requirements, stakeholders, dependencies, design references from any https link, Azure DevOps work item links |
 | Changes | Baselines and proposals, revisions, team impact, accept, defer, withdraw, permanent versions, phrase-level comparison |
 | Awareness | Inbox that shows what changed, notifications, acknowledgements per change and version |
@@ -19,7 +21,8 @@
 - Rich text and attachments
 - Disabling an account (an administrator can remove every role and sign the person out everywhere)
 - Changing a requirement's owner in the app
-- Roles per project (roles apply to the whole workspace)
+- Roles per project (roles apply to the whole organization)
+- One person in several organizations, invitations by email, password reset, deleting an organization
 
 ## Before a first deployment
 
