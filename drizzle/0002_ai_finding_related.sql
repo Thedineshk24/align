@@ -1,0 +1,1 @@
+ALTER TABLE "ai_finding" ADD COLUMN "related_requirement" text;
