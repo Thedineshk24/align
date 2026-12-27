@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createDb } from "@/db";
+import { poolConfig } from "@/db/connection";
 import { feature, type OrgKind, project, projectMember, user, userRole, type Role } from "@/db/schema";
 import type { Actor } from "@/features/access";
 import { createOrganization } from "@/features/organizations/service";
@@ -9,7 +10,7 @@ export const hasDb = Boolean(process.env.DATABASE_URL);
 
 export function testDb() {
   assertTestDatabase();
-  return createDb(process.env.DATABASE_URL);
+  return createDb(poolConfig());
 }
 
 type DB = ReturnType<typeof createDb>["db"];

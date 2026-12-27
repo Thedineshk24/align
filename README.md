@@ -39,7 +39,7 @@ With `DEMO_MODE=true`, visitors get a landing page and a **Try the demo** button
 
 ## Quickstart
 
-Requirements: Node.js 20.9 or later (Next.js 16 minimum), npm, and a Postgres database. The project is set up for [Neon](https://neon.tech): create a branch named `qa` for the app and `qa-test` for the tests.
+Requirements: Node.js 22.12 or later, npm, and a Postgres database. The project is set up for [Neon](https://neon.tech): create a branch named `qa` for the app and `qa-test` for the tests.
 
 ```bash
 npm install
@@ -81,7 +81,7 @@ Read [Deployment](docs/deployment.md) before you turn them on for the internet: 
 
 | Layer | Tests |
 | --- | --- |
-| Unit | 77 |
+| Unit | 85 |
 | Integration, on a real Postgres database | 115 |
 | Browser | 23 |
 

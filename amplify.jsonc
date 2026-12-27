@@ -1,0 +1,10 @@
+{
+  // AWS Amplify Gen 3. Variables and secrets are never kept here: see docs/deployment.md.
+  // There is no "backend" block: the database is on Neon, and its address is the secret DATABASE_URL.
+  "name": "align",
+  "deploy": {
+    "install": "npm ci",
+    "build": "npx @aws-amplifygen3/adapter-nextjs",
+    "output_directory": ".amplify"
+  }
+}

@@ -1,7 +1,7 @@
 import "server-only";
-import { attachDatabasePool } from "@vercel/functions";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
-import { Pool } from "pg";
+import { Pool, type PoolConfig } from "pg";
+import { poolConfig } from "./connection";
 import * as schema from "./schema";
 
 export type DB = NodePgDatabase<typeof schema>;
@@ -9,20 +9,15 @@ export type Tx = Parameters<Parameters<DB["transaction"]>[0]>[0];
 /** A db handle or an open transaction: services accept either. */
 export type Conn = DB | Tx;
 
-/** Neon URLs say sslmode=require, which pg already treats as verify-full; say so explicitly. */
-export const strictSsl = (url: string | undefined) => url?.replace("sslmode=require", "sslmode=verify-full");
-
-export function createDb(url: string | undefined): { db: DB; pool: Pool } {
-  // Pooled (-pooler) URL for app traffic. node-postgres gives real interactive
-  // transactions, which change acceptance needs. The pool connects lazily.
-  const pool = new Pool({ connectionString: strictSsl(url), max: 5 });
+export function createDb(config: PoolConfig): { db: DB; pool: Pool } {
+  // node-postgres gives real interactive transactions, which change acceptance needs. The pool connects lazily.
+  const pool = new Pool(config);
+  // Hosts and databases drop connections nobody is using. Unheard, that error would end the process; the pool replaces them.
+  pool.on("error", (e) => console.error(`[db] an idle connection was lost (${e.name})`));
   return { db: drizzle(pool, { schema }), pool };
 }
 
 const g = globalThis as unknown as { alignDb?: ReturnType<typeof createDb> };
-if (!g.alignDb) {
-  g.alignDb = createDb(process.env.DATABASE_URL);
-  attachDatabasePool(g.alignDb.pool); // Vercel Fluid: release idle clients before suspend
-}
+g.alignDb ??= createDb(poolConfig());
 
 export const db = g.alignDb.db;

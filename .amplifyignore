@@ -1,0 +1,5 @@
+# Not needed to build the site, so not uploaded to AWS. Everything in .gitignore is left out as well.
+/.claude/
+/.qodo/
+/docs/
+/tests/

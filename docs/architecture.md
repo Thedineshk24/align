@@ -7,8 +7,8 @@
 | Framework | Next.js 16 App Router, `cacheComponents` on | `next.config.ts` |
 | Language | TypeScript (strict) | `tsconfig.json` |
 | UI | shadcn/ui on Base UI, Tailwind CSS 4 | `src/components/ui`, `src/app/globals.css` |
-| Data | Drizzle ORM over `pg` (node-postgres) on Neon | `src/db` |
-| Connection pooling | `@vercel/functions` `attachDatabasePool` | `src/db/index.ts` |
+| Data | Drizzle ORM over `pg` (node-postgres) on Neon; Amplify's own Postgres also works | `src/db` |
+| Connections | One pool of 5 per server. With Amplify's own database, `@aws-amplifygen3/db-js` supplies short-lived passwords | `src/db/connection.ts`, `src/db/index.ts` |
 | Auth | Better Auth; Microsoft Entra ID; database-backed rate limit | `src/lib/auth.ts` |
 | Validation | Zod, in services | `src/features/*/service.ts`, `schemas.ts` |
 | AI | Vercel AI SDK with `@ai-sdk/google` or `@ai-sdk/azure` | `src/features/ai-review/provider.ts` |
