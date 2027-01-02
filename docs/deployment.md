@@ -1,6 +1,6 @@
 # Deployment
 
-Align runs on any Node host that can reach its Postgres database. The repository is set up for [AWS Amplify](#aws-amplify). No public deployment has been verified yet.
+Align runs on any Node host that can reach its Postgres database. The repository is set up for [AWS Amplify](#aws-amplify). The Amplify preview was checked on AWS in January 2027: the demo, its visitor limits and an AI review.
 
 ## AWS Amplify
 
@@ -31,6 +31,7 @@ node --env-file=.env.test.local node_modules/drizzle-kit/bin.cjs migrate
    aws amplifygen3 var set AUTH_PASSWORD_LOGIN true
    aws amplifygen3 var set DEMO_MODE true              # public pages: only for a public site
    aws amplifygen3 var set PUBLIC_SIGNUP true
+   aws amplifygen3 var set CLIENT_IP_HEADER cloudfront-viewer-address
    ```
 
 4. `aws amplifygen3 deploy` builds and prints the address.
@@ -42,7 +43,7 @@ Good to know:
 - **Neon's free plan** (read in December 2026): 100 compute-unit hours and 5 GB of traffic a month, for **all branches of the project together**, so tests use them up too. When they run out, the database stops until the next month. A branch can hold 1 GB. The database sleeps after 5 quiet minutes, and the next visit wakes it.
 - **Amplify's free plan:** 5 processor hours a month for builds and visits together. When they run out the site stops; nothing is billed.
 - **Time limit:** a request may take 60 seconds. An AI review stops itself after 45.
-- **`CLIENT_IP_HEADER`:** AWS does not document which header carries the visitor's address. Leave it empty until you have checked it on the real site.
+- **`CLIENT_IP_HEADER`:** set it to `cloudfront-viewer-address`. AWS sets this header itself: in a test in January 2027, a made-up value sent by the visitor was replaced. `true-client-ip` and `x-client-ip` are passed on as sent, so never use those.
 
 ### Amplify's own database instead
 
@@ -58,7 +59,7 @@ Align also runs on the Postgres 17 database Amplify can keep beside the site. Le
 - Free: 100 database units a month (200 hours awake at the smallest size) and 1 GB. After 7 days without use it is paused, and a visit does not wake it: `aws amplifygen3 backend resume`.
 - Taking the block out again and deploying deletes that database and everything in it.
 
-Checked on a computer, not yet on AWS: the Amplify build, all browser tests against it in Amplify's local emulator with this database, and the migrations on Postgres 17 as an ordinary database user.
+This variant was checked on a computer, not on AWS: the Amplify build, all browser tests against it in Amplify's local emulator with this database, and the migrations on Postgres 17 as an ordinary database user.
 
 ## Environments
 
