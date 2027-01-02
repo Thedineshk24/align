@@ -22,7 +22,7 @@ async function NoAccessNotice() {
 
 export default function LoginPage() {
   return (
-    <main id="main" className="grid min-h-dvh place-items-center p-6">
+    <main id="main" className="grid flex-1 place-items-center py-12">
       <div className="w-full max-w-sm space-y-6">
         <div className="space-y-1">
           <h1 className="text-xl font-semibold">Sign in to Align</h1>
@@ -44,7 +44,7 @@ export default function LoginPage() {
         {demoMode() && (
           <p className="text-sm">
             <Link href="/welcome" className="underline underline-offset-2">
-              What is Align? Try the demo
+              What is Align?
             </Link>
           </p>
         )}

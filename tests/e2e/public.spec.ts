@@ -145,6 +145,22 @@ for (const colorScheme of ["light", "dark"] as const)
     await noSidewaysScroll(page);
   });
 
+for (const path of ["/signup", "/login"])
+  test(`${path} has the landing page's header and footer`, async ({ browser }) => {
+    const page = await visitor(browser, { viewport: { width: 320, height: 640 } });
+    await page.goto(path);
+    const header = page.getByRole("banner");
+    await expect(header.getByRole("button", { name: "Try the demo" })).toBeVisible();
+    await expect(page.getByRole("contentinfo")).toContainText("Made for the AWS Amplify your Ideas Competition");
+    await noSidewaysScroll(page);
+    await header.getByRole("link", { name: "Align" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(HEADLINE);
+
+    await page.goto(path);
+    await tryDemo(page);
+    await expect(bar(page)).toContainText("You are Bo");
+  });
+
 test("someone creates an organization and gets to the first agreed requirement", async ({ page, browser }) => {
   const email = `ada-${randomUUID().slice(0, 8)}@example.test`;
   const password = `test-${randomUUID()}`;

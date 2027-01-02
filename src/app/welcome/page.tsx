@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { SubmitButton } from "@/components/shared/action-form";
 import { ChangedParts } from "@/components/shared/diff-view";
+import { PublicFooter, PublicHeader, publicLink } from "@/components/shared/public-frame";
 import { Pill } from "@/components/shared/ui-bits";
 import { buttonVariants } from "@/components/ui/button";
 import { changedParts, diffSnapshots, type Snapshot } from "@/features/change-requests/diff";
@@ -35,11 +36,6 @@ const STEPS = [
   { name: "Confirm", text: "Everyone affected sees the old and the new words, and confirms they have read them. Align keeps the record." },
 ];
 
-/** Read when the app is built, like the sign-in settings. */
-const link = (name: string) => {
-  const url = process.env[name]?.trim();
-  return url && URL.canParse(url) && new URL(url).protocol === "https:" ? url : null;
-};
 const youtubeId = (url: string) => url.match(/^https:\/\/(?:www\.)?(?:youtube\.com\/watch\?(?:.*&)?v=|youtu\.be\/)([\w-]{11})(?:[&?#]|$)/)?.[1] ?? null;
 
 function TryDemo() {
@@ -54,19 +50,14 @@ function TryDemo() {
 }
 
 export default function WelcomePage() {
-  const video = link("DEMO_VIDEO_URL");
-  const code = link("SOURCE_CODE_URL");
+  const video = publicLink("DEMO_VIDEO_URL");
   return (
     <div className="mx-auto flex min-h-dvh max-w-5xl flex-col px-6">
-      <header className="flex h-16 items-center justify-between">
-        <p className="flex items-center gap-2 font-semibold">
-          <span aria-hidden className="grid size-6 place-items-center rounded bg-foreground text-xs text-background">A</span>
-          Align
-        </p>
+      <PublicHeader>
         <Link href="/login" className={cn(buttonVariants({ variant: "outline" }))}>
           Sign in
         </Link>
-      </header>
+      </PublicHeader>
 
       <main id="main" className="flex-1 space-y-20 pt-12 pb-20 sm:pt-20">
         <div className="grid items-center gap-12 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
@@ -124,17 +115,9 @@ export default function WelcomePage() {
         )}
       </main>
 
-      <footer className="space-y-4 border-t py-8">
+      <PublicFooter>
         <TryDemo />
-        <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
-          <span>Made for the AWS Amplify your Ideas Competition</span>
-          {code && (
-            <a href={code} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-foreground">
-              Source code<span className="sr-only"> (opens in a new tab)</span>
-            </a>
-          )}
-        </p>
-      </footer>
+      </PublicFooter>
     </div>
   );
 }

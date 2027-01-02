@@ -83,7 +83,7 @@ Read [Deployment](docs/deployment.md) before you turn them on for the internet: 
 | --- | --- |
 | Unit | 85 |
 | Integration, on a real Postgres database | 115 |
-| Browser | 23 |
+| Browser | 25 |
 
 They cover, among other things, two people accepting the same change at once, one organization trying every service function with another one's ids, and visitors trying to use up what is meant for everyone. See [Testing](docs/testing.md).
 

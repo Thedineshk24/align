@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Create an organization" };
 /** The proxy shows Not found here unless sign-up is on. */
 export default function SignUpPage() {
   return (
-    <main id="main" className="grid min-h-dvh place-items-center p-6">
+    <main id="main" className="grid flex-1 place-items-center py-12">
       <div className="w-full max-w-sm space-y-6">
         <div className="space-y-1">
           <h1 className="text-xl font-semibold">Create your organization</h1>
